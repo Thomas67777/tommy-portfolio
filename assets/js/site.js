@@ -29,7 +29,12 @@ const VIDEOS = [];
       themeBtn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
     }
   }
-  paintTheme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+  paintTheme((function () {
+    var saved = null;
+    try { saved = localStorage.getItem('tommy-theme'); } catch (e) {}
+    if (saved === 'light' || saved === 'dark') return saved;
+    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  })());
 
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {

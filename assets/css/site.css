@@ -375,10 +375,16 @@ html.lb-open,html.lb-open body{overflow:hidden}
   .bar{padding:0 10px}
   .sheet{position:absolute;right:0;top:100%}
 
-  #home{align-items:flex-end;min-height:100vh;min-height:100svh;padding-bottom:64px}
+  #home{
+    flex-direction:column;justify-content:center;align-items:center;
+    gap:clamp(16px,3.2svh,30px);
+    min-height:100vh;min-height:100svh;
+    padding:88px 6vw 56px;
+  }
   #stage{
-    position:absolute;top:10svh;left:50%;translate:-50% 0;
-    width:min(58vw,214px);
+    position:relative;top:auto;left:auto;translate:none;
+    width:min(62vw,230px,34svh);
+    flex:none;margin:6px auto 0;
   }
   .chip{display:none}
   .facts{
