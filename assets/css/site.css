@@ -706,6 +706,7 @@ section::before{display:none!important}
 /* the poster panel */
 .hero-right{
   position:relative;min-height:0;border-radius:24px;overflow:hidden;
+  -webkit-clip-path:inset(0 round 24px);clip-path:inset(0 round 24px);
   background:
     radial-gradient(120% 90% at 70% 8%, #E7D6BE 0%, rgba(231,214,190,0) 60%),
     linear-gradient(165deg,#E3D0B6 0%,#CDB394 52%,#B08E6C 100%);
@@ -724,14 +725,18 @@ section::before{display:none!important}
   }
 }
 
-.reel-scenes{position:absolute;inset:0;z-index:1}
+.reel-scenes{
+  position:absolute;inset:0;z-index:1;
+  overflow:hidden;border-radius:inherit;
+  transform:translateZ(0);
+}
 .scene{
-  position:absolute;inset:0;overflow:hidden;
-  padding:clamp(12px,1.6vw,22px);
+  position:absolute;inset:0;overflow:hidden;border-radius:inherit;
+  padding:clamp(14px,1.5vw,24px);
   display:flex;flex-direction:column;justify-content:center;align-items:stretch;
   will-change:transform;
 }
-.scene-fig{position:relative;z-index:1;flex:1;min-height:0}
+.scene-fig{position:relative;z-index:1;flex:1;min-height:0;border-radius:12px;overflow:hidden}
 .scene .scene-fig img.scene-poster{
   display:block;width:100%;height:100%;max-width:none;max-height:none;
   object-fit:contain;border-radius:8px;box-shadow:none;
@@ -773,8 +778,8 @@ section::before{display:none!important}
 }
 .reel-index button:hover{transform:translateY(-1px)}
 .reel-index button.on{background:#fff;color:#3A2218;border-color:#fff}
-.reel-rail{position:absolute;z-index:3;left:0;right:0;bottom:0;height:3px;background:rgba(40,20,10,.12)}
-.reel-rail i{display:block;height:100%;background:var(--ink);transform-origin:0 50%;transform:scaleX(0)}
+.reel-rail{position:absolute;z-index:3;left:0;right:0;top:auto;bottom:0;height:3px;background:rgba(40,20,10,.14)}
+.reel-rail i{display:block;height:100%;background:var(--ink);opacity:.55;transform-origin:0 50%;transform:scaleX(0)}
 
 @media (max-width:900px){
   .hero-track{height:calc(var(--steps,20) * var(--step,72svh) + 100svh)}
