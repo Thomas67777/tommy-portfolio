@@ -330,3 +330,231 @@ const VIDEOS = [];
     window.addEventListener('load', function () { ScrollTrigger.refresh(); });
   }
 })();
+
+/* ---------------- scroll-driven poster stage ---------------- */
+(function () {
+  var data = window.REEL;
+  var track = document.getElementById('reel-track');
+  var stage = document.getElementById('reel-stage');
+  if (!data || !data.length || !track || !stage) return;
+
+  var still = matchMedia('(prefers-reduced-motion: reduce)');
+  if (still.matches) return;
+
+  var scenes = [].slice.call(stage.querySelectorAll('.scene'));
+  var bgs = [].slice.call(stage.querySelectorAll('.reel-bg'));
+  var bar = document.getElementById('reel-bar');
+  var prevBtn = document.getElementById('reel-prev');
+  var nextBtn = document.getElementById('reel-next');
+  var N = data.length;
+  var TRANS = 0.36;            /* share of one step spent changing scene */
+  var DRIFT = 26;              /* percent the backdrop word travels */
+
+  var slots = scenes.map(function (el) {
+    return {
+      el: el, idx: -1,
+      n: el.querySelector('.scene-n'),
+      cat: el.querySelector('.scene-cat'),
+      word: el.querySelector('.scene-word'),
+      cap: el.querySelector('.scene-cap'),
+      copy: el.querySelector('.scene-copy'),
+      fig: el.querySelector('.scene-fig'),
+      img: el.querySelector('img')
+    };
+  });
+
+  function fill(slot, i) {
+    var d = data[i];
+    if (slot.idx === i) return;
+    slot.idx = i;
+    slot.n.textContent = d.n;
+    slot.cat.textContent = d.catName;
+    slot.word.textContent = d.word;
+    slot.cap.textContent = d.title;
+    slot.img.setAttribute('src', d.src);
+    slot.img.setAttribute('srcset', d.srcset);
+    slot.img.setAttribute('sizes', d.sizes);
+    slot.img.setAttribute('width', d.w);
+    slot.img.setAttribute('height', d.h);
+  }
+
+  /* colours live in CSS so the theme switch keeps working */
+  var tones = {}, toneKey = '';
+  function hex(v) {
+    v = (v || '').trim().replace('#', '');
+    if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
+    var n = parseInt(v, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function readTones() {
+    var cs = getComputedStyle(document.documentElement);
+    ['cream', 'sand', 'rust', 'choc'].forEach(function (k) {
+      tones[k] = { bg: hex(cs.getPropertyValue('--tone-' + k)), ink: hex(cs.getPropertyValue('--tone-' + k + '-ink')) };
+    });
+    toneKey = '';
+  }
+  function rgb(c) { return 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')'; }
+
+  var curSlot = 0, shownIdx = -1, incoming = -1;
+  var bgCur = 0, bgShownCat = '', bgIncoming = -1;
+
+  function setBackdrop(cat, t) {
+    if (cat === bgShownCat) return;
+    var other = 1 - bgCur;
+    bgs[other].textContent = cat;
+    bgIncoming = other;
+    bgShownCat = cat;
+  }
+
+  var trackTop = 0, span = 1;
+  function measure() {
+    var r = track.getBoundingClientRect();
+    trackTop = r.top + (window.pageYOffset || document.documentElement.scrollTop);
+    span = Math.max(1, r.height - window.innerHeight);
+  }
+
+  function progress() {
+    var y = window.pageYOffset || document.documentElement.scrollTop;
+    var p = (y - trackTop) / span;
+    return p < 0 ? 0 : p > 1 ? 1 : p;
+  }
+
+  var lastY = -1, queued = false;
+
+  function frame() {
+    queued = false;
+    var p = progress();
+    var x = p * N;
+    var i = Math.floor(x);
+    if (i > N - 1) i = N - 1;
+    if (i < 0) i = 0;
+    var local = x - i;
+
+    if (i !== shownIdx) {
+      fill(slots[1 - curSlot], i);
+      incoming = 1 - curSlot;
+      shownIdx = i;
+    }
+
+    var t = local / TRANS;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    var e = 1 - Math.pow(1 - t, 3);
+
+    var out = slots[curSlot], inc = incoming >= 0 ? slots[incoming] : null;
+    if (inc) {
+      /* the new poster rides up over the old one; the words cut over while it travels,
+         so the stage is never empty in between */
+      var fIn = Math.max(0, (t - 0.05) / 0.90);
+      var cut = t >= 0.5;
+      var cp = cut ? Math.min(1, (t - 0.5) / 0.45) : 0;
+      inc.el.style.zIndex = 2; out.el.style.zIndex = 1;
+      inc.el.style.opacity = 1; out.el.style.opacity = 1;
+      inc.fig.style.opacity = 1;
+      inc.fig.style.transform = 'translate3d(0,' + ((1 - fIn) * 100).toFixed(2) + '%,0) scale(' + (1.02 - 0.02 * fIn).toFixed(3) + ')';
+      out.fig.style.opacity = t < 0.85 ? 1 : Math.max(0, 1 - (t - 0.85) / 0.15);
+      out.fig.style.transform = 'scale(' + (1 - 0.05 * Math.min(1, t / 0.85)).toFixed(3) + ')';
+      if (cut) {
+        inc.copy.style.visibility = 'visible';
+        out.copy.style.visibility = 'hidden';
+        inc.copy.style.opacity = 1;
+        out.copy.style.opacity = 1;
+        inc.copy.style.transform = 'translate3d(0,' + ((1 - cp) * 3).toFixed(2) + '%,0)';
+        out.copy.style.transform = 'none';
+      } else {
+        inc.copy.style.visibility = 'hidden';
+        out.copy.style.visibility = 'visible';
+        out.copy.style.opacity = 1;
+        out.copy.style.transform = 'none';
+      }
+      if (t >= 1) {
+        curSlot = incoming; incoming = -1;
+        out.el.style.opacity = 0;
+        out.copy.style.visibility = 'hidden';
+        inc.copy.style.visibility = 'visible';
+        inc.copy.style.opacity = 1; inc.copy.style.transform = 'none';
+        inc.fig.style.opacity = 1; inc.fig.style.transform = 'none';
+      }
+    } else {
+      out.el.style.opacity = 1;
+      out.copy.style.visibility = 'visible';
+      out.copy.style.opacity = 1; out.copy.style.transform = 'none';
+      out.fig.style.opacity = 1; out.fig.style.transform = 'none';
+    }
+
+    /* tone: eases from the previous poster's tone to this one */
+    var from = tones[data[i > 0 ? i - 1 : 0].tone], to = tones[data[i].tone];
+    var f = i === 0 ? 1 : (t < 0.5 ? 0 : (t - 0.5) / 0.5);
+    f = f * f * (3 - 2 * f);
+    var c = [from.bg[0] + (to.bg[0] - from.bg[0]) * f,
+             from.bg[1] + (to.bg[1] - from.bg[1]) * f,
+             from.bg[2] + (to.bg[2] - from.bg[2]) * f];
+    var bg = rgb(c);
+    var ink = rgb(f < 0.62 ? from.ink : to.ink);
+    if (bg !== toneKey) {
+      toneKey = bg;
+      stage.style.backgroundColor = bg;
+      track.parentNode.style.backgroundColor = bg;
+    }
+    if (stage.style.color !== ink) stage.style.color = ink;
+
+    /* drifting backdrop word */
+    setBackdrop(data[i].catName, t);
+    var dx = (4 - p * DRIFT);
+    bgs.forEach(function (b, k) {
+      b.style.transform = 'translate3d(' + dx.toFixed(2) + '%,0,0)';
+      if (bgIncoming >= 0) {
+        b.style.opacity = (k === bgIncoming ? e : 1 - e) * 0.085;
+      } else {
+        b.style.opacity = k === bgCur ? 0.085 : 0;
+      }
+    });
+    if (bgIncoming >= 0 && t >= 1) { bgCur = bgIncoming; bgIncoming = -1; }
+
+    if (bar) bar.style.transform = 'scaleX(' + p.toFixed(4) + ')';
+
+    /* warm the next posters so a fast scroll never shows an empty card */
+    for (var k = -1; k <= 4; k++) {
+      var nx = data[i + k];
+      if (nx && !nx.warm) { nx.warm = 1; (new Image()).src = nx.src; }
+    }
+    lastY = p;
+  }
+
+  function onScroll() {
+    if (!queued) { queued = true; requestAnimationFrame(frame); }
+  }
+
+  function jump(dir) {
+    var p = progress();
+    var i = Math.floor(p * N + 0.0001);
+    var target = i + dir;
+    if (target < 0) target = 0;
+    if (target > N - 1) target = N - 1;
+    var y = trackTop + ((target + 0.5) / N) * span;
+    window.scrollTo({ top: Math.round(y), behavior: still.matches ? 'auto' : 'smooth' });
+  }
+
+  fill(slots[0], 0);
+  slots[0].el.style.opacity = 1;
+  slots[1].el.style.opacity = 0;
+  slots[1].copy.style.visibility = 'hidden';
+  slots[1].fig.style.opacity = 0;
+  bgs[0].textContent = data[0].catName;
+  bgs[0].style.opacity = 0.085;
+  bgs[1].style.opacity = 0;
+  bgShownCat = data[0].catName;
+  readTones();
+  measure();
+  frame();
+
+  if (prevBtn) prevBtn.addEventListener('click', function () { jump(-1); });
+  if (nextBtn) nextBtn.addEventListener('click', function () { jump(1); });
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', function () { measure(); onScroll(); });
+  window.addEventListener('load', function () { measure(); frame(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(); frame(); });
+
+  var obs = new MutationObserver(function () { readTones(); frame(); });
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
