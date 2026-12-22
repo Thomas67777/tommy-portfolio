@@ -338,88 +338,133 @@ const VIDEOS = [];
   var stage = document.getElementById('reel-stage');
   if (!data || !data.length || !track || !stage) return;
 
-  var still = matchMedia('(prefers-reduced-motion: reduce)');
-  if (still.matches) return;
-
   var scenes = [].slice.call(stage.querySelectorAll('.scene'));
-  var bgs = [].slice.call(stage.querySelectorAll('.reel-bg'));
+  if (scenes.length < 2) return;
+  var miniEl = document.getElementById('mini');
+  var indexEl = document.getElementById('reel-index');
   var bar = document.getElementById('reel-bar');
   var prevBtn = document.getElementById('reel-prev');
   var nextBtn = document.getElementById('reel-next');
   var N = data.length;
-  var TRANS = 0.36;            /* share of one step spent changing scene */
-  var DRIFT = 26;              /* percent the backdrop word travels */
 
   var slots = scenes.map(function (el) {
     return {
       el: el, idx: -1,
-      n: el.querySelector('.scene-n'),
-      cat: el.querySelector('.scene-cat'),
+      cat: el.querySelector('.scene-pill.cat'),
+      title: el.querySelector('.scene-pill.title'),
       word: el.querySelector('.scene-word'),
-      cap: el.querySelector('.scene-cap'),
-      copy: el.querySelector('.scene-copy'),
-      fig: el.querySelector('.scene-fig'),
-      img: el.querySelector('img')
+      img: el.querySelector('.scene-poster')
     };
   });
 
   function fill(slot, i) {
     var d = data[i];
-    if (slot.idx === i) return;
+    if (!d || slot.idx === i) return;
     slot.idx = i;
-    slot.n.textContent = d.n;
     slot.cat.textContent = d.catName;
+    slot.title.textContent = d.title;
     slot.word.textContent = d.word;
-    slot.cap.textContent = d.title;
-    slot.img.setAttribute('src', d.src);
-    slot.img.setAttribute('srcset', d.srcset);
     slot.img.setAttribute('sizes', d.sizes);
+    slot.img.setAttribute('srcset', d.srcset);
+    slot.img.setAttribute('src', d.src);
     slot.img.setAttribute('width', d.w);
     slot.img.setAttribute('height', d.h);
   }
 
-  /* colours live in CSS so the theme switch keeps working */
-  var tones = {}, toneKey = '';
-  function hex(v) {
-    v = (v || '').trim().replace('#', '');
-    if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
-    var n = parseInt(v, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  }
-  function readTones() {
-    var cs = getComputedStyle(document.documentElement);
-    ['cream', 'sand', 'rust', 'choc'].forEach(function (k) {
-      tones[k] = { bg: hex(cs.getPropertyValue('--tone-' + k)), ink: hex(cs.getPropertyValue('--tone-' + k + '-ink')) };
+  /* ---- the three small cards ---- */
+  var minis = [];
+  if (miniEl) {
+    for (var m = 0; m < 3; m++) {
+      var li = document.createElement('li');
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      var im = document.createElement('img');
+      im.alt = '';
+      im.decoding = 'async';
+      var cap = document.createElement('span');
+      cap.className = 'mini-cap';
+      btn.appendChild(im); btn.appendChild(cap);
+      li.appendChild(btn); miniEl.appendChild(li);
+      minis.push({ li: li, btn: btn, img: im, cap: cap, idx: -1 });
+    }
+    miniEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button');
+      if (!b) return;
+      var k = minis.findIndex(function (x) { return x.btn === b; });
+      if (k < 0) return;
+      jump((minis[k].idx + N) % N);
     });
-    toneKey = '';
   }
-  function rgb(c) { return 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')'; }
-
-  var curSlot = 0, shownIdx = -1, incoming = -1;
-  var bgCur = 0, bgShownCat = '', bgIncoming = -1;
-
-  function setBackdrop(cat, t) {
-    if (cat === bgShownCat) return;
-    var other = 1 - bgCur;
-    bgs[other].textContent = cat;
-    bgIncoming = other;
-    bgShownCat = cat;
+  function paintMinis(centre) {
+    var order = [(centre - 1 + N) % N, centre, (centre + 1) % N];
+    minis.forEach(function (sl, k) {
+      var d = data[order[k]];
+      if (sl.idx !== order[k]) {
+        sl.idx = order[k];
+        sl.img.src = d.src;
+        sl.cap.textContent = d.word;
+        sl.btn.setAttribute('aria-label', d.title + ' poster, ' + d.catName);
+      }
+      if (k === 1) sl.btn.setAttribute('aria-current', 'true');
+      else sl.btn.removeAttribute('aria-current');
+    });
   }
 
-  var trackTop = 0, span = 1;
+  /* ---- the numbered index ---- */
+  var idxBtns = [];
+  if (indexEl) {
+    for (var q = 0; q < 3; q++) {
+      var b2 = document.createElement('button');
+      b2.type = 'button';
+      var l2 = document.createElement('li');
+      l2.appendChild(b2);
+      indexEl.appendChild(l2);
+      idxBtns.push({ btn: b2, idx: -1, li: l2 });
+    }
+    indexEl.addEventListener('click', function (ev) {
+      var b = ev.target.closest('button');
+      if (!b) return;
+      var k = idxBtns.findIndex(function (x) { return x.btn === b; });
+      if (k < 0) return;
+      jump(idxBtns[k].idx);
+    });
+  }
+  function paintIndex(centre) {
+    idxBtns.forEach(function (sl, k) {
+      var n = (centre + k) % N;
+      if (sl.idx !== n) {
+        sl.idx = n;
+        sl.btn.textContent = data[n].n;
+        sl.btn.setAttribute('aria-label', 'Go to poster ' + data[n].n + ', ' + data[n].title);
+      }
+      if (k === 0) sl.btn.className = 'on'; else sl.btn.className = '';
+    });
+  }
+
+  /* ---- geometry ---- */
+  var start = 0, span = 1;
   function measure() {
+    var bar = document.querySelector('.bar');
+    var shell = document.querySelector('.shell');
+    if (bar) {
+      document.documentElement.style.setProperty('--nav-h', bar.offsetHeight + 'px');
+      if (shell) document.documentElement.style.setProperty('--shell-top', (shell.offsetTop + bar.offsetTop) + 'px');
+    }
+    var stickyTop = parseFloat(getComputedStyle(stage).top) || 0;
     var r = track.getBoundingClientRect();
-    trackTop = r.top + (window.pageYOffset || document.documentElement.scrollTop);
-    span = Math.max(1, r.height - window.innerHeight);
+    var top = r.top + (window.pageYOffset || document.documentElement.scrollTop);
+    start = top - stickyTop;
+    span = Math.max(1, track.offsetHeight - stage.offsetHeight);
   }
 
   function progress() {
     var y = window.pageYOffset || document.documentElement.scrollTop;
-    var p = (y - trackTop) / span;
+    var p = (y - start) / span;
     return p < 0 ? 0 : p > 1 ? 1 : p;
   }
 
-  var lastY = -1, queued = false;
+  var curSlot = 0, shownIdx = -1, incoming = -1, lastMini = -1;
+  var queued = false;
 
   function frame() {
     queued = false;
@@ -431,130 +476,92 @@ const VIDEOS = [];
     var local = x - i;
 
     if (i !== shownIdx) {
-      fill(slots[1 - curSlot], i);
-      incoming = 1 - curSlot;
+      fill(slots[curSlot], i);
+      if (i < N - 1) {
+        fill(slots[1 - curSlot], i + 1);
+        incoming = 1 - curSlot;
+      } else {
+        incoming = -1;
+        slots[1 - curSlot].idx = -1;
+        slots[1 - curSlot].el.style.transform = 'translate3d(0,100%,0)';
+      }
       shownIdx = i;
     }
 
-    var t = local / TRANS;
+    /* one continuous ramp for the whole step: the scene lifts away and the
+       next one comes up from below, always tied to scroll, never a cut. */
+    var t = (local - 0.16) / 0.68;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
-    var e = 1 - Math.pow(1 - t, 3);
+    var u = t * t * (3 - 2 * t);
 
     var out = slots[curSlot], inc = incoming >= 0 ? slots[incoming] : null;
     if (inc) {
-      /* the new poster rides up over the old one; the words cut over while it travels,
-         so the stage is never empty in between */
-      var fIn = Math.max(0, (t - 0.05) / 0.90);
-      var cut = t >= 0.5;
-      var cp = cut ? Math.min(1, (t - 0.5) / 0.45) : 0;
-      inc.el.style.zIndex = 2; out.el.style.zIndex = 1;
-      inc.el.style.opacity = 1; out.el.style.opacity = 1;
-      inc.fig.style.opacity = 1;
-      inc.fig.style.transform = 'translate3d(0,' + ((1 - fIn) * 100).toFixed(2) + '%,0) scale(' + (1.02 - 0.02 * fIn).toFixed(3) + ')';
-      out.fig.style.opacity = t < 0.85 ? 1 : Math.max(0, 1 - (t - 0.85) / 0.15);
-      out.fig.style.transform = 'scale(' + (1 - 0.05 * Math.min(1, t / 0.85)).toFixed(3) + ')';
-      if (cut) {
-        inc.copy.style.visibility = 'visible';
-        out.copy.style.visibility = 'hidden';
-        inc.copy.style.opacity = 1;
-        out.copy.style.opacity = 1;
-        inc.copy.style.transform = 'translate3d(0,' + ((1 - cp) * 3).toFixed(2) + '%,0)';
-        out.copy.style.transform = 'none';
-      } else {
-        inc.copy.style.visibility = 'hidden';
-        out.copy.style.visibility = 'visible';
-        out.copy.style.opacity = 1;
-        out.copy.style.transform = 'none';
-      }
-      if (t >= 1) {
+      out.el.style.transform = 'translate3d(0,' + (-u * 100).toFixed(3) + '%,0)';
+      inc.el.style.transform = 'translate3d(0,' + ((1 - u) * 100).toFixed(3) + '%,0)';
+      out.word.style.transform = 'none';
+      var ws = 1 + 0.9 * (1 - u);
+      inc.word.style.transform = 'scale(' + ws.toFixed(4) + ')';
+      if (u >= 1) {
         curSlot = incoming; incoming = -1;
-        out.el.style.opacity = 0;
-        out.copy.style.visibility = 'hidden';
-        inc.copy.style.visibility = 'visible';
-        inc.copy.style.opacity = 1; inc.copy.style.transform = 'none';
-        inc.fig.style.opacity = 1; inc.fig.style.transform = 'none';
+        out.el.style.transform = 'translate3d(0,-100%,0)';
+        inc.el.style.transform = 'none';
+        inc.word.style.transform = 'none';
       }
     } else {
-      out.el.style.opacity = 1;
-      out.copy.style.visibility = 'visible';
-      out.copy.style.opacity = 1; out.copy.style.transform = 'none';
-      out.fig.style.opacity = 1; out.fig.style.transform = 'none';
+      out.el.style.transform = 'none';
+      out.word.style.transform = 'none';
     }
 
-    /* tone: eases from the previous poster's tone to this one */
-    var from = tones[data[i > 0 ? i - 1 : 0].tone], to = tones[data[i].tone];
-    var f = i === 0 ? 1 : (t < 0.5 ? 0 : (t - 0.5) / 0.5);
-    f = f * f * (3 - 2 * f);
-    var c = [from.bg[0] + (to.bg[0] - from.bg[0]) * f,
-             from.bg[1] + (to.bg[1] - from.bg[1]) * f,
-             from.bg[2] + (to.bg[2] - from.bg[2]) * f];
-    var bg = rgb(c);
-    var ink = rgb(f < 0.62 ? from.ink : to.ink);
-    if (bg !== toneKey) {
-      toneKey = bg;
-      stage.style.backgroundColor = bg;
-      track.parentNode.style.backgroundColor = bg;
-    }
-    if (stage.style.color !== ink) stage.style.color = ink;
-
-    /* drifting backdrop word */
-    setBackdrop(data[i].catName, t);
-    var dx = (4 - p * DRIFT);
-    bgs.forEach(function (b, k) {
-      b.style.transform = 'translate3d(' + dx.toFixed(2) + '%,0,0)';
-      if (bgIncoming >= 0) {
-        b.style.opacity = (k === bgIncoming ? e : 1 - e) * 0.085;
-      } else {
-        b.style.opacity = k === bgCur ? 0.085 : 0;
-      }
-    });
-    if (bgIncoming >= 0 && t >= 1) { bgCur = bgIncoming; bgIncoming = -1; }
+    var centre = inc && u > 0.5 ? (i + 1) % N : i;
+    if (centre !== lastMini) { lastMini = centre; paintMinis(centre); paintIndex(centre); }
 
     if (bar) bar.style.transform = 'scaleX(' + p.toFixed(4) + ')';
 
-    /* warm the next posters so a fast scroll never shows an empty card */
-    for (var k = -1; k <= 4; k++) {
-      var nx = data[i + k];
+    /* keep the next few posters warm so a fast flick never shows a blank */
+    for (var k = 0; k <= 3; k++) {
+      var nx = data[(i + k) % N];
       if (nx && !nx.warm) { nx.warm = 1; (new Image()).src = nx.src; }
     }
-    lastY = p;
   }
 
   function onScroll() {
     if (!queued) { queued = true; requestAnimationFrame(frame); }
   }
 
-  function jump(dir) {
-    var p = progress();
-    var i = Math.floor(p * N + 0.0001);
-    var target = i + dir;
+  function jump(target) {
     if (target < 0) target = 0;
     if (target > N - 1) target = N - 1;
-    var y = trackTop + ((target + 0.5) / N) * span;
-    window.scrollTo({ top: Math.round(y), behavior: still.matches ? 'auto' : 'smooth' });
+    var y = start + ((target + 0.06) / N) * span;
+    window.scrollTo({ top: Math.round(y), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  function step(dir) {
+    var p = progress();
+    var i = Math.floor(p * N + 0.0001);
+    jump(i + dir);
   }
 
+  /* ---- first paint ---- */
   fill(slots[0], 0);
-  slots[0].el.style.opacity = 1;
-  slots[1].el.style.opacity = 0;
-  slots[1].copy.style.visibility = 'hidden';
-  slots[1].fig.style.opacity = 0;
-  bgs[0].textContent = data[0].catName;
-  bgs[0].style.opacity = 0.085;
-  bgs[1].style.opacity = 0;
-  bgShownCat = data[0].catName;
-  readTones();
+  slots[0].el.style.transform = 'none';
+  slots[1].el.style.transform = 'translate3d(0,100%,0)';
+  paintMinis(0);
+  paintIndex(0);
   measure();
   frame();
 
-  if (prevBtn) prevBtn.addEventListener('click', function () { jump(-1); });
-  if (nextBtn) nextBtn.addEventListener('click', function () { jump(1); });
+  if (prevBtn) prevBtn.addEventListener('click', function () { step(-1); });
+  if (nextBtn) nextBtn.addEventListener('click', function () { step(1); });
+
+  var still = matchMedia('(prefers-reduced-motion: reduce)');
+  if (still.matches) {
+    track.style.height = 'auto';
+    stage.style.position = 'static';
+    stage.style.height = 'auto';
+    return;
+  }
 
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', function () { measure(); onScroll(); });
   window.addEventListener('load', function () { measure(); frame(); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { measure(); frame(); });
-
-  var obs = new MutationObserver(function () { readTones(); frame(); });
-  obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 })();
